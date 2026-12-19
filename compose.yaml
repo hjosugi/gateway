@@ -1,0 +1,126 @@
+name: gateway-lab
+
+x-backend: &backend
+  image: python:3.13.18-alpine
+  volumes:
+    - ./backend/server.py:/app/server.py:ro
+  entrypoint: ["python", "-u", "/app/server.py"]
+
+# Only these two helpers share APISIX's loopback interface with its Admin API.
+x-admin-client: &admin-client
+  image: python:3.13.18-alpine
+  network_mode: service:apisix
+  environment: &admin-env
+    APISIX_ADMIN_KEY: local-lab-only-do-not-reuse
+  volumes:
+    - ./apisix/routes.py:/app/routes.py:ro
+
+services:
+  catalog:
+    <<: *backend
+    command: ["catalog"]
+
+  inventory:
+    <<: *backend
+    command: ["inventory"]
+
+  kong:
+    image: kong:3.9.5
+    depends_on: [catalog]
+    ports:
+      - "127.0.0.1:18080:8000"
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
+      KONG_ADMIN_LISTEN: "off"
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_ANONYMOUS_REPORTS: "off"
+    volumes:
+      - ./kong/kong.yml:/etc/kong/kong.yml:ro
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.6.18
+    networks: [apisix-store]
+    command:
+      - /usr/local/bin/etcd
+      - --data-dir=/tmp/etcd
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/etcdctl", "endpoint", "health"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  apisix:
+    image: apache/apisix:3.21.0-debian
+    networks: [default, apisix-store]
+    depends_on:
+      catalog:
+        condition: service_started
+      etcd:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18081:9080"
+    environment: *admin-env
+    volumes:
+      - ./apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+
+  routes:
+    <<: *admin-client
+    entrypoint: ["python", "/app/routes.py"]
+
+  krakend:
+    image: krakend:3.0.7
+    depends_on: [catalog, inventory]
+    ports:
+      - "127.0.0.1:18082:8080"
+    volumes:
+      - ./krakend/krakend.json:/etc/krakend/krakend.json:ro
+
+  redis:
+    image: redis:7.2.17-alpine
+    networks: [tyk-store]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  tyk:
+    image: tykio/tyk-gateway:v5.13.9
+    networks: [default, tyk-store]
+    depends_on:
+      catalog:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18083:8080"
+    volumes:
+      - ./tyk/tyk.conf:/opt/tyk-gateway/tyk.conf:ro
+      - ./tyk/apps:/opt/tyk-gateway/apps:ro
+
+  check:
+    <<: *admin-client
+    profiles: [test]
+    depends_on:
+      routes:
+        condition: service_completed_successfully
+      kong:
+        condition: service_started
+      krakend:
+        condition: service_started
+      tyk:
+        condition: service_started
+    volumes:
+      - ./apisix/routes.py:/app/routes.py:ro
+      - ./tests/smoke.py:/app/smoke.py:ro
+    entrypoint: ["python", "-u", "/app/smoke.py"]
+
+networks:
+  apisix-store:
+    internal: true
+  tyk-store:
+    internal: true

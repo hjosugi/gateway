@@ -1,0 +1,23 @@
+_format_version: "3.0"
+
+services:
+  - name: catalog
+    url: http://catalog:8000
+    routes:
+      - name: products
+        paths: ["/products/"]
+        strip_path: false
+      - name: private-products
+        paths: ["/private/"]
+        strip_path: true
+        plugins:
+          - name: key-auth
+            config:
+              key_names: ["X-Demo-Key"]
+              key_in_query: false
+              hide_credentials: true
+
+consumers:
+  - username: demo
+    keyauth_credentials:
+      - key: notebook-demo

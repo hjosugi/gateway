@@ -1,0 +1,20 @@
+apisix:
+  node_listen: 9080
+  dns_resolver: ["127.0.0.11"]
+nginx_config:
+  worker_processes: 1
+deployment:
+  role: traditional
+  role_traditional:
+    config_provider: etcd
+  etcd:
+    host: ["http://etcd:2379"]
+  admin:
+    admin_listen:
+      ip: 127.0.0.1
+      port: 9180
+    allow_admin: ["127.0.0.1/32"]
+    admin_key:
+      - name: lab
+        key: ${{APISIX_ADMIN_KEY}}
+        role: admin

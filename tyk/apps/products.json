@@ -1,0 +1,16 @@
+{
+  "name": "Products",
+  "api_id": "products",
+  "org_id": "lab",
+  "active": true,
+  "use_keyless": true,
+  "version_data": {
+    "not_versioned": true,
+    "versions": {"Default": {"name": "Default"}}
+  },
+  "proxy": {
+    "listen_path": "/products/",
+    "target_url": "http://catalog:8000",
+    "strip_listen_path": false
+  }
+}
